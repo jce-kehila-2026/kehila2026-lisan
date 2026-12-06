@@ -26,10 +26,11 @@ import {
 import { useNavigate } from 'react-router-dom';
 
 import {
-  adminDemoUsers,
-  adminReviewNotifications,
-} from '../../data/adminMockData.js';
-import { getFullAnalytics } from '../../services/adminApi.js';
+  getAllUsers,
+  getFullAnalytics,
+  getPendingReviewCount,
+} from '../../services/adminApi.js';
+import AdminLoadNotice from '../../components/admin/AdminLoadNotice.jsx';
 import AdminNavStrip from '../../components/admin/AdminNavStrip.jsx';
 import LisanHeader from '../../components/LisanHeader.jsx';
 import { ServerCog } from 'lucide-react';
@@ -38,13 +39,10 @@ import AdminHeroVisual from '../../components/admin/AdminHeroVisual.jsx';
 import i18n from '../../i18n/index.js';
 
 import {
-  getStoredToken,
   getStoredUser,
   logout,
 } from '../../services/auth.js';
 import { isValidTeacherManagementCode } from '../../utils/teacherCode.js';
-
-const API_BASE_URL = '/api';
 
 const getDashboardNotifications = () => [
   i18n.t('admin.dashboard.notifications.newConversation'),
@@ -235,19 +233,28 @@ function topAnalyticsLevel(metricMap) {
 function AnalyticsOverview({ navigate }) {
   const { t } = useTranslation();
   const [analytics, setAnalytics] = useState(null);
+  const [status, setStatus] = useState('loading');
+  const [errorMessage, setErrorMessage] = useState('');
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     let isMounted = true;
 
     const loadAnalytics = async () => {
+      setStatus('loading');
       try {
         const result = await getFullAnalytics({});
 
         if (isMounted) {
           setAnalytics(result);
+          setStatus('ready');
         }
       } catch (error) {
         console.error('Failed to load dashboard analytics overview:', error);
+        if (isMounted) {
+          setErrorMessage(error.message || '');
+          setStatus('error');
+        }
       }
     };
 
@@ -256,7 +263,7 @@ function AnalyticsOverview({ navigate }) {
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [reloadKey]);
 
   const studentsByLevel = ANALYTICS_LEVELS.map((level) => ({
     level,
@@ -304,6 +311,15 @@ function AnalyticsOverview({ navigate }) {
         </button>
       </div>
 
+      {status !== 'ready' ? (
+        <AdminLoadNotice
+          className="mt-4"
+          status={status}
+          message={errorMessage}
+          onRetry={() => setReloadKey((key) => key + 1)}
+        />
+      ) : (
+      <>
       <div className="mt-4 grid gap-3 lg:grid-cols-[1.2fr_1fr_1.1fr]">
         <article className="rounded-[22px] border border-violet-100/70 bg-white/72 p-4 shadow-[0_10px_28px_rgba(109,40,217,0.08)]">
           <div className="mb-3 flex items-center justify-between gap-3">
@@ -390,6 +406,8 @@ function AnalyticsOverview({ navigate }) {
           </div>
         ))}
       </div>
+      </>
+      )}
     </section>
   );
 }
@@ -403,6 +421,10 @@ function AdminDashboard() {
   const user = getStoredUser();
 
   const [users, setUsers] = useState([]);
+  const [usersStatus, setUsersStatus] = useState('loading');
+  const [usersError, setUsersError] = useState('');
+  const [pendingCount, setPendingCount] = useState(null);
+  const [statsReloadKey, setStatsReloadKey] = useState(0);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [teacherCodeOpen, setTeacherCodeOpen] = useState(false);
   const [teacherCode, setTeacherCode] = useState('');
@@ -417,39 +439,45 @@ function AdminDashboard() {
   }, []);
 
   useEffect(() => {
+    let isMounted = true;
+
+    // Counts come from the server or are not shown at all. A failed request
+    // used to swap in demo users here, which is how two admins saw different
+    // numbers (5/2/2 from the demo seed versus the real 24/10/1).
     const loadUsers = async () => {
+      setUsersStatus('loading');
       try {
-        const token = getStoredToken();
-
-        const response = await fetch(
-          `${API_BASE_URL}/admin/users`,
-          {
-            headers: {
-              Authorization: `Bearer ${token}`,
-            },
-          },
-        );
-
-        const data = await response.json();
-
-        if (!response.ok) {
-          throw new Error(
-            data.error || 'Failed to load users',
-          );
+        const allUsers = await getAllUsers();
+        if (isMounted) {
+          setUsers(allUsers);
+          setUsersStatus('ready');
         }
-
-        setUsers((data.users || []).length > 0 ? data.users : adminDemoUsers);
       } catch (error) {
-        console.error(
-          'Failed to load dashboard users:',
-          error,
-        );
-        setUsers(adminDemoUsers);
+        console.error('Failed to load dashboard users:', error);
+        if (isMounted) {
+          setUsersError(error.message || '');
+          setUsersStatus('error');
+        }
+      }
+    };
+
+    const loadPending = async () => {
+      try {
+        const count = await getPendingReviewCount();
+        if (isMounted) setPendingCount(count);
+      } catch (error) {
+        console.error('Failed to load pending review count:', error);
+        if (isMounted) setPendingCount(null);
       }
     };
 
     loadUsers();
-  }, []);
+    loadPending();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [statsReloadKey]);
 
   useEffect(() => {
     return () => {
@@ -506,29 +534,30 @@ function AdminDashboard() {
     (item) => item.role === 'admin' || item.role === 'expert',
   );
   const activeSectionId = selectedSectionId;
+  const countOrDash = (value) => (usersStatus === 'ready' ? value : '—');
 
   const stats = [
     {
       title: t('admin.dashboard.metrics.students.title'),
-      value: students.length,
+      value: countOrDash(students.length),
       detail: t('admin.dashboard.metrics.students.detail'),
       icon: UsersRound,
     },
     {
       title: t('admin.dashboard.metrics.teachers.title'),
-      value: teachers.length,
+      value: countOrDash(teachers.length),
       detail: t('admin.dashboard.metrics.teachers.detail'),
       icon: GraduationCap,
     },
     {
       title: t('admin.dashboard.metrics.admins.title'),
-      value: admins.length,
+      value: countOrDash(admins.length),
       detail: t('admin.dashboard.metrics.admins.detail'),
       icon: ShieldCheck,
     },
     {
       title: t('admin.dashboard.metrics.pending.title'),
-      value: adminReviewNotifications.length,
+      value: pendingCount ?? '—',
       detail: t('admin.dashboard.metrics.pending.detail'),
       icon: ClipboardCheck,
     },
@@ -723,6 +752,15 @@ function AdminDashboard() {
         </section>
 
         <AnalyticsOverview navigate={navigate} />
+
+        {usersStatus === 'error' ? (
+          <AdminLoadNotice
+            className="mt-3 sm:mt-6"
+            status="error"
+            message={usersError}
+            onRetry={() => setStatsReloadKey((key) => key + 1)}
+          />
+        ) : null}
 
         <section className="mt-3 grid grid-cols-1 gap-3 sm:mt-6 sm:gap-4 md:grid-cols-2 xl:grid-cols-4">
           {stats.map((stat) => (

@@ -1,7 +1,7 @@
 import i18n from '../i18n/index.js';
 import { getLevelLabel, labelToStoredLevel, normalizeLevel } from '../utils/levels.js';
 
-const API_BASE_URL = '/api';
+import { apiRequest } from './apiClient.js';
 
 // No silent default passwords: student passwords are the ID number and must
 // be entered explicitly by the admin.
@@ -13,28 +13,9 @@ const requirePassword = (password) => {
   return value;
 };
 
-const getToken = () => localStorage.getItem('lisan-token');
-
-const request = async (path, options = {}) => {
-  const token = getToken();
-
-  const response = await fetch(`${API_BASE_URL}${path}`, {
-    ...options,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...(options.headers || {})
-    }
-  });
-
-  const data = await response.json();
-
-  if (!response.ok) {
-    throw new Error(data.error || 'Request failed');
-  }
-
-  return data;
-};
+// Every admin call goes through the shared client: failures are thrown, a
+// 401 ends the session. Nothing here may ever substitute placeholder data.
+const request = apiRequest;
 
 const normalizeTeacherIds = (user) => {
   if (Array.isArray(user.teacherIds)) {
@@ -76,6 +57,31 @@ const mapUserToTeacher = (user) => ({
   createdAt: user.createdAt || null,
   lastLoginAt: user.lastLoginAt || null
 });
+
+export const getAllUsers = async () => {
+  const data = await request('/admin/users');
+  return Array.isArray(data.users) ? data.users : [];
+};
+
+// What the dashboard calls "waiting for review": words students added that no
+// one has classified yet, plus AI conversations no one has reviewed yet.
+export const getPendingReviewCount = async () => {
+  const [wordsData, conversationsData] = await Promise.all([
+    request('/admin/words/pending'),
+    request('/admin/conversations?reviewStatus=pending&page=1&limit=1'),
+  ]);
+
+  const pendingWords = Array.isArray(wordsData.words) ? wordsData.words.length : 0;
+  const pendingConversations = Number(conversationsData.pagination?.total) || 0;
+
+  return pendingWords + pendingConversations;
+};
+
+export const reviewConversation = async (id, action, notes = '') =>
+  request(`/admin/conversations/${encodeURIComponent(id)}/${action}`, {
+    method: 'PUT',
+    body: JSON.stringify({ notes }),
+  });
 
 export const getStudents = async () => {
   const data = await request('/admin/users');

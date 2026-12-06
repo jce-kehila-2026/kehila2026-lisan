@@ -150,6 +150,16 @@ exports.getChatStats = async (req, res) => {
   }
 };
 
+// Teachers share the admin screens, but only an admin may create an admin,
+// grant the admin role, or change or delete an admin account.
+const ADMIN_ONLY_ERROR = {
+  success: false,
+  error: 'Only an admin can manage admin accounts',
+  code: 'ADMIN_ONLY'
+};
+
+const isAdminCaller = (req) => req.user?.role === 'admin';
+
 exports.createUser = async (req, res) => {
   try {
     const {
@@ -180,6 +190,10 @@ exports.createUser = async (req, res) => {
         error: 'Invalid role',
         code: 'INVALID_ROLE'
       });
+    }
+
+    if (role === 'admin' && !isAdminCaller(req)) {
+      return res.status(403).json(ADMIN_ONLY_ERROR);
     }
 
     if (password.length < 6) {
@@ -281,7 +295,19 @@ exports.createUser = async (req, res) => {
       userData.teacherIds = normalizedTeacherIds;
     }
 
-    await db.collection('users').doc(uid).set(userData);
+    try {
+      await db.collection('users').doc(uid).set(userData);
+    } catch (profileError) {
+      // Without this rollback the email stays taken in Firebase Auth while no
+      // profile exists: the user is never listed or counted, and every retry
+      // fails with "User already exists".
+      try {
+        await admin.auth().deleteUser(uid);
+      } catch (rollbackError) {
+        console.error('Create user rollback failed for uid', uid, rollbackError);
+      }
+      throw profileError;
+    }
     const docRef = { id: uid };
 
     // Notify teachers & admins when a new student is created (fire-and-forget)
@@ -348,6 +374,10 @@ exports.updateUser = async (req, res) => {
         error: 'User not found',
         code: 'USER_NOT_FOUND'
       });
+    }
+
+    if (!isAdminCaller(req) && (userDoc.data()?.role === 'admin' || req.body.role === 'admin')) {
+      return res.status(403).json(ADMIN_ONLY_ERROR);
     }
 
     const allowedFields = [
@@ -528,6 +558,10 @@ exports.deleteUser = async (req, res) => {
         error: 'User not found',
         code: 'USER_NOT_FOUND'
       });
+    }
+
+    if (!isAdminCaller(req) && userDoc.data()?.role === 'admin') {
+      return res.status(403).json(ADMIN_ONLY_ERROR);
     }
 
     try {
@@ -1044,6 +1078,7 @@ exports.getAllConversations = async (req, res) => {
       teacherId,
       level,
       isArchived,
+      reviewStatus,
       from,
       to,
       search,
@@ -1078,12 +1113,19 @@ exports.getAllConversations = async (req, res) => {
         title: data.title || 'שיחה',
         level: data.level || 'A1',
         isArchived: data.isArchived === true,
+        reviewStatus: data.adminReview?.status || 'pending',
         messagesCount: Array.isArray(data.messages) ? data.messages.length : 0,
         messages: Array.isArray(data.messages) ? data.messages : [],
         startedAt: data.startedAt || null,
         updatedAt: data.updatedAt || null
       });
     });
+
+    if (reviewStatus) {
+      conversations = conversations.filter(
+        (conversation) => conversation.reviewStatus === reviewStatus
+      );
+    }
 
     if (teacherId) {
       const studentSnapshot = await db
@@ -1175,6 +1217,60 @@ exports.getAllConversations = async (req, res) => {
     });
   } catch (error) {
     console.error('Get admin conversations error:', error);
+
+    return res.status(500).json({
+      success: false,
+      error: 'Server error',
+      code: 'SERVER_ERROR'
+    });
+  }
+};
+
+const CONVERSATION_REVIEW_ACTIONS = {
+  approve: 'approved',
+  reject: 'rejected'
+};
+
+// The admin conversation screen has always offered approve/reject, but there
+// was no endpoint behind it, so no review was ever saved.
+exports.reviewConversation = async (req, res) => {
+  try {
+    const { id, action } = req.params;
+    const status = CONVERSATION_REVIEW_ACTIONS[action];
+
+    if (!status) {
+      return res.status(400).json({
+        success: false,
+        error: 'action must be approve or reject',
+        code: 'INVALID_REVIEW_ACTION'
+      });
+    }
+
+    const conversationRef = db.collection('chatSessions').doc(id);
+    const conversationDoc = await conversationRef.get();
+
+    if (!conversationDoc.exists) {
+      return res.status(404).json({
+        success: false,
+        error: 'Conversation not found',
+        code: 'CONVERSATION_NOT_FOUND'
+      });
+    }
+
+    const notes = typeof req.body?.notes === 'string' ? req.body.notes.trim().slice(0, 2000) : '';
+
+    await conversationRef.update({
+      adminReview: {
+        status,
+        notes,
+        reviewedBy: req.user.uid,
+        reviewedAt: admin.firestore.FieldValue.serverTimestamp()
+      }
+    });
+
+    return res.status(200).json({ success: true, id, reviewStatus: status });
+  } catch (error) {
+    console.error('Review conversation error:', error);
 
     return res.status(500).json({
       success: false,

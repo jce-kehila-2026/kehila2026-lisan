@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import LanguageSwitcher from '../../components/LanguageSwitcher.jsx';
 import LoginShell from '../../components/LoginShell.jsx';
 import Button from '../../components/ui/Button.jsx';
@@ -11,6 +11,8 @@ import { getLandingPathForRole, login, storeSession } from '../../services/auth.
 function TeacherLogin() {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const location = useLocation();
+  const sessionExpired = Boolean(location.state?.sessionExpired);
   const form = useLoginForm();
   const [serverError, setServerError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -61,6 +63,7 @@ function TeacherLogin() {
           error={form.touched.password ? form.errors.password : ''}
         />
 
+        {sessionExpired && !serverError ? <p className="form-error" role="status">{t('sessionExpired')}</p> : null}
         {serverError ? <p className="form-error">{serverError}</p> : null}
 
         <Button type="submit" size="lg" loading={loading} disabled={!form.isValid || loading}>
