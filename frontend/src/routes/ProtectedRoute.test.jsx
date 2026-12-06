@@ -111,3 +111,44 @@ describe('review i18n keys', () => {
     }
   });
 });
+
+describe('expired sessions', () => {
+  const b64url = (value) =>
+    btoa(JSON.stringify(value)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const jwtWithExp = (exp) => `${b64url({ alg: 'HS256' })}.${b64url({ uid: 'u1', role: 'admin', exp })}.sig`;
+
+  function renderWithToken(token) {
+    localStorage.setItem('lisan-token', token);
+    localStorage.setItem('lisan-user', JSON.stringify({ id: 'u1', role: 'admin' }));
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    act(() => {
+      root.render(
+        <MemoryRouter initialEntries={['/admin/dashboard']}>
+          <Routes>
+            <Route path="/admin/dashboard" element={<ProtectedRoute role={['admin', 'teacher']}><p>dashboard</p></ProtectedRoute>} />
+            <Route path="/login" element={<p>login</p>} />
+          </Routes>
+          <Where />
+        </MemoryRouter>,
+      );
+    });
+    const where = container.querySelector('[data-testid="where"]').textContent;
+    act(() => root.unmount());
+    container.remove();
+    return where;
+  }
+
+  it('sends a user with an expired token to the login page and clears the session', () => {
+    const expired = jwtWithExp(Math.floor(Date.now() / 1000) - 60);
+    expect(renderWithToken(expired)).toBe('/login');
+    expect(localStorage.getItem('lisan-token')).toBeNull();
+    expect(localStorage.getItem('lisan-user')).toBeNull();
+  });
+
+  it('lets a user with a valid token in', () => {
+    const valid = jwtWithExp(Math.floor(Date.now() / 1000) + 3600);
+    expect(renderWithToken(valid)).toBe('/admin/dashboard');
+  });
+});

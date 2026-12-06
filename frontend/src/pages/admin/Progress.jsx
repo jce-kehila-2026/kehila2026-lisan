@@ -13,12 +13,7 @@ import {
 import Button from '../../components/ui/Button.jsx';
 import AdminPageHeader from '../../components/admin/AdminPageHeader.jsx';
 import AdminHeroVisual from '../../components/admin/AdminHeroVisual.jsx';
-import {
-  adminLevels,
-  adminStudentsSeed,
-  adminTeachersSeed,
-} from '../../data/adminMockData.js';
-import { getLevelLabel } from '../../utils/levels.js';
+import { LEVEL_LABEL_OPTIONS as adminLevels, getLevelLabel } from '../../utils/levels.js';
 import {
   assignStudentsToTeacher,
   createUser,
@@ -340,7 +335,7 @@ function TeachersManagement() {
   const [modal, setModal] = useState(null);
   const [selectedTeacher, setSelectedTeacher] = useState(null);
   const [saving, setSaving] = useState(false);
-  const [usesLocalData, setUsesLocalData] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [error, setError] = useState('');
   const [expandedLevel, setExpandedLevel] = useState('');
   const [teacherQuery, setTeacherQuery] = useState('');
@@ -356,22 +351,16 @@ function TeachersManagement() {
         getStudents(),
       ]);
 
-      if (
-        (teachersData.teachers || []).length === 0 &&
-        (studentsData.students || []).length === 0
-      ) {
-        setTeachers(adminTeachersSeed);
-        setStudents(adminStudentsSeed);
-        setUsesLocalData(true);
-      } else {
-        setTeachers(teachersData.teachers || []);
-        setStudents(studentsData.students || []);
-        setUsesLocalData(false);
-      }
+      setTeachers(teachersData.teachers || []);
+      setStudents(studentsData.students || []);
+      setLoadFailed(false);
     } catch (requestError) {
-      setTeachers(adminTeachersSeed);
-      setStudents(adminStudentsSeed);
-      setUsesLocalData(true);
+      // Never fall back to demo teachers/students: edits made on top of them
+      // were never sent to the server.
+      setTeachers([]);
+      setStudents([]);
+      setLoadFailed(true);
+      setError(requestError.message || t('admin.loadError'));
     }
   };
 
@@ -417,30 +406,14 @@ function TeachersManagement() {
 
   const submitCreateUser = async (form) => {
     try {
+      setError('');
       setSaving(true);
-      if (usesLocalData) {
-        const user = {
-          ...form,
-          id: `${form.role}_${Date.now()}`,
-          status: 'active',
-          teacherIds: [],
-        };
-
-        if (form.role === 'student') {
-          setStudents((current) => [user, ...current]);
-        } else {
-          setTeachers((current) => [user, ...current]);
-        }
-
-        closeModal();
-        return;
-      }
-
       await createUser(form);
       await loadData();
       closeModal();
     } catch (error) {
       console.error('Failed to create user:', error);
+      setError(t('admin.actionFailed', { message: error.message }));
     } finally {
       setSaving(false);
     }
@@ -448,26 +421,8 @@ function TeachersManagement() {
 
   const submitTeacherEdit = async (form) => {
     try {
+      setError('');
       setSaving(true);
-      if (usesLocalData) {
-        setTeachers((current) =>
-          current.map((teacher) =>
-            teacher.id === selectedTeacher.id
-              ? {
-                  ...teacher,
-                  ...form,
-                  levelFocus: Array.isArray(form.levels)
-                    ? form.levels.join(', ')
-                    : teacher.levelFocus,
-                  password: '',
-                }
-              : teacher,
-          ),
-        );
-        closeModal();
-        return;
-      }
-
       const data = await updateTeacher(selectedTeacher.id, form);
       setTeachers((current) =>
         current.map((teacher) =>
@@ -478,6 +433,7 @@ function TeachersManagement() {
       closeModal();
     } catch (error) {
       console.error('Failed to update teacher:', error);
+      setError(t('admin.actionFailed', { message: error.message }));
     } finally {
       setSaving(false);
     }
@@ -485,28 +441,14 @@ function TeachersManagement() {
 
   const confirmDelete = async () => {
     try {
+      setError('');
       setSaving(true);
-      if (usesLocalData) {
-        setTeachers((current) =>
-          current.filter((teacher) => teacher.id !== selectedTeacher.id),
-        );
-        setStudents((current) =>
-          current.map((student) => ({
-            ...student,
-            teacherIds: getStudentTeacherIds(student).filter(
-              (teacherId) => teacherId !== selectedTeacher.id,
-            ),
-          })),
-        );
-        closeModal();
-        return;
-      }
-
       await deleteTeacher(selectedTeacher.id);
       await loadData();
       closeModal();
     } catch (error) {
       console.error('Failed to delete teacher:', error);
+      setError(t('admin.actionFailed', { message: error.message }));
     } finally {
       setSaving(false);
     }
@@ -514,36 +456,16 @@ function TeachersManagement() {
 
   const submitAssignments = async (studentIds) => {
     try {
+      setError('');
       setSaving(true);
-      if (usesLocalData) {
-        setStudents((current) =>
-          current.map((student) => {
-            const remainingTeacherIds = getStudentTeacherIds(student).filter(
-              (teacherId) => teacherId !== selectedTeacher.id,
-            );
-
-            return studentIds.includes(student.id)
-              ? {
-                  ...student,
-                  teacherIds: [...remainingTeacherIds, selectedTeacher.id],
-                  teacherId: selectedTeacher.id,
-                }
-              : {
-                  ...student,
-                  teacherIds: remainingTeacherIds,
-                  teacherId: remainingTeacherIds[0] || '',
-                };
-          }),
-        );
-        closeModal();
-        return;
-      }
-
       await assignStudentsToTeacher(selectedTeacher.id, studentIds);
       await loadData();
       closeModal();
     } catch (error) {
       console.error('Failed to assign students:', error);
+      setError(t('admin.actionFailed', { message: error.message }));
+      // Assignment is one request per student; reload to show what was saved.
+      await loadData();
     } finally {
       setSaving(false);
     }
@@ -620,8 +542,29 @@ function TeachersManagement() {
           </p>
         </section>
 
+        {error ? (
+          <div
+            className="fixed inset-x-3 top-3 z-[60] mx-auto flex max-w-3xl items-start justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-base font-bold text-rose-800 shadow-lg"
+            role="alert"
+          >
+            <span>{error}</span>
+            <button
+              type="button"
+              onClick={() => setError('')}
+              className="flex-none rounded-full px-2 text-xl leading-none text-rose-700 hover:bg-rose-100"
+              aria-label="✕"
+            >
+              ✕
+            </button>
+          </div>
+        ) : null}
+
         <section className={`mt-5 gap-4 ${getTeachersLayoutClass()}`}>
-          {filteredTeachers.length === 0 ? (
+          {loadFailed ? (
+            <div className="w-full rounded-[1.75rem] border border-rose-200 bg-rose-50 p-8 text-center text-sm font-black text-rose-700 shadow-card" role="alert">
+              {t('admin.loadError')}
+            </div>
+          ) : filteredTeachers.length === 0 ? (
             <div className="w-full rounded-[1.75rem] border border-violet-100 bg-white/85 p-8 text-center text-sm font-black text-slate-500 shadow-card">
               {t('admin.progress.noTeachersFound')}
             </div>

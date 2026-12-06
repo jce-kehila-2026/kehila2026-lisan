@@ -690,5 +690,15 @@
   "admin.aiFeedback.summary.regenerate": "أنشئي من جديد",
   "admin.aiFeedback.summary.revert": "أعيدي النسخة السابقة",
   "admin.aiFeedback.summary.revertConfirm": "إعادة الملخّص إلى النسخة {{version}}؟",
-  "admin.aiFeedback.summary.updating": "لحظة…"
+  "admin.aiFeedback.summary.updating": "لحظة…",
+  "sessionExpired": "انتهت صلاحية تسجيل الدخول. يرجى تسجيل الدخول من جديد.",
+  "apiNetworkError": "لا يوجد اتصال بالخادم. تحقّقي من الاتصال بالإنترنت وحاولي مرة أخرى.",
+  "apiRequestFailed": "فشل الطلب إلى الخادم. حاولي مرة أخرى.",
+  "apiRateLimited": "تم إرسال طلبات كثيرة جداً. انتظري دقيقة وحاولي مرة أخرى.",
+  "admin.loadError": "تعذّر تحميل البيانات من الخادم. لا تُعرض أرقام حتى لا تظهر معلومات خاطئة.",
+  "admin.retry": "حاولي مرة أخرى",
+  "admin.actionFailed": "لم يتم حفظ العملية: {{message}}",
+  "apiAdminOnly": "فقط المديرة تستطيع إنشاء حساب مديرة أو تعديله أو حذفه.",
+  "apiUserAlreadyExists": "يوجد مستخدم بهذا البريد الإلكتروني مسبقاً.",
+  "admin.loadingData": "جارٍ تحميل البيانات..."
 }

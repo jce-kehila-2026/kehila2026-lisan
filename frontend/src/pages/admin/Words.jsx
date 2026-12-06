@@ -11,45 +11,9 @@ import {
 import AdminPageHeader from '../../components/admin/AdminPageHeader.jsx';
 import AdminHeroVisual from '../../components/admin/AdminHeroVisual.jsx';
 
-import { getStoredToken } from '../../services/auth.js';
+import { apiRequest } from '../../services/apiClient.js';
 
-const API_BASE_URL = '/api';
 const LEVELS = ['A1', 'A2', 'B1', 'B2'];
-
-const mockPendingWords = [
-  {
-    id: 'mock_word_001',
-    word: 'להקשיב',
-    translation: 'أن نصغي / نستمع',
-    example: 'אני מקשיבה לשיחה בעברית.',
-    status: 'pending',
-    level: 'A1',
-  },
-  {
-    id: 'mock_word_002',
-    word: 'להתקדם',
-    translation: 'أن نتقدّم',
-    example: 'אנחנו מתקדמות בכל שיעור.',
-    status: 'pending',
-    level: 'A2',
-  },
-  {
-    id: 'mock_word_003',
-    word: 'בחירה',
-    translation: 'اختيار',
-    example: '',
-    status: 'pending',
-    level: 'B1',
-  },
-  {
-    id: 'mock_word_004',
-    word: 'התנסות',
-    translation: 'تجربة / ممارسة',
-    example: 'ההתנסות בשיחה עוזרת לזכור מילים חדשות.',
-    status: 'pending',
-    level: 'B2',
-  },
-];
 
 function normalizeWord(rawWord) {
   return {
@@ -200,30 +164,10 @@ function Words() {
   const { t } = useTranslation();
   const [words, setWords] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [usingMockData, setUsingMockData] = useState(false);
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
   const [busyWordId, setBusyWordId] = useState('');
-
-  const request = async (path, options = {}) => {
-    const token = getStoredToken();
-    const response = await fetch(`${API_BASE_URL}${path}`, {
-      ...options,
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        ...(options.headers || {}),
-      },
-    });
-
-    const data = await response.json();
-
-    if (!response.ok) {
-      throw new Error(data.error || 'Request failed');
-    }
-
-    return data;
-  };
+  const request = apiRequest;
 
   useEffect(() => {
     const loadPendingWords = async () => {
@@ -232,17 +176,11 @@ function Words() {
         setError('');
 
         const data = await request('/admin/words/pending');
-        if ((data.words || []).length === 0) {
-          setWords(mockPendingWords.map(normalizeWord));
-          setUsingMockData(true);
-        } else {
-          setWords((data.words || []).map(normalizeWord));
-          setUsingMockData(false);
-        }
+        setWords((data.words || []).map(normalizeWord));
       } catch (loadError) {
-        setWords(mockPendingWords.map(normalizeWord));
-        setUsingMockData(true);
-        setError('');
+        // Show the failure; never substitute sample words.
+        setWords([]);
+        setError(loadError.message || t('admin.loadError'));
       } finally {
         setLoading(false);
       }
@@ -298,20 +236,18 @@ function Words() {
     try {
       setBusyWordId(word.id);
 
-      if (!usingMockData) {
-        await request(`/admin/words/${word.id}/approve`, {
-          method: 'PUT',
-          body: JSON.stringify({ level: word.level }),
-        });
-      }
+      setError('');
+      await request(`/admin/words/${word.id}/approve`, {
+        method: 'PUT',
+        body: JSON.stringify({ level: word.level }),
+      });
 
       setWords((currentWords) =>
         currentWords.filter((currentWord) => currentWord.id !== word.id),
       );
     } catch (approveError) {
-      setWords((currentWords) =>
-        currentWords.filter((currentWord) => currentWord.id !== word.id),
-      );
+      // Keep the word in the list: the decision was not saved.
+      setError(t('admin.actionFailed', { message: approveError.message }));
     } finally {
       setBusyWordId('');
     }
@@ -321,20 +257,18 @@ function Words() {
     try {
       setBusyWordId(word.id);
 
-      if (!usingMockData) {
-        await request(`/admin/words/${word.id}/reject`, {
-          method: 'PUT',
-          body: JSON.stringify({ notes: 'Rejected from admin word review page' }),
-        });
-      }
+      setError('');
+      await request(`/admin/words/${word.id}/reject`, {
+        method: 'PUT',
+        body: JSON.stringify({ notes: 'Rejected from admin word review page' }),
+      });
 
       setWords((currentWords) =>
         currentWords.filter((currentWord) => currentWord.id !== word.id),
       );
     } catch (rejectError) {
-      setWords((currentWords) =>
-        currentWords.filter((currentWord) => currentWord.id !== word.id),
-      );
+      // Keep the word in the list: the decision was not saved.
+      setError(t('admin.actionFailed', { message: rejectError.message }));
     } finally {
       setBusyWordId('');
     }

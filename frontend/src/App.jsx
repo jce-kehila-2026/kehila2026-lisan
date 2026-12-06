@@ -1,7 +1,7 @@
 import Chatbot from './pages/Chatbot.jsx';
 import ChatbotPage from './pages/ChatbotPage.jsx';
 import React, { useEffect } from 'react';
-import { Navigate, Route, BrowserRouter as Router, Routes, useLocation } from 'react-router-dom';
+import { Navigate, Route, BrowserRouter as Router, Routes, useLocation, useNavigate } from 'react-router-dom';
 import ProtectedRoute, { getRedirectPath } from './routes/ProtectedRoute.jsx';
 import ExistingPlaceholderPage from './pages/PlaceholderPage.jsx';
 import GamesPage from './pages/GamesPage.jsx';
@@ -29,6 +29,7 @@ import DatasetUploader from './pages/teacher/DatasetUploader.jsx';
 import ReviewPage from './pages/review/ReviewPage.jsx';
 import AdminAiFeedback from './pages/admin/AiFeedback.jsx';
 import { getStoredToken, getStoredUser } from './services/auth.js';
+import { SESSION_EXPIRED_EVENT } from './services/session.js';
 
 const SKIP_AUTH = import.meta.env.VITE_SKIP_AUTH === 'true';
 
@@ -88,6 +89,21 @@ function StudentPreferenceSync() {
   return null;
 }
 
+// A 401 from any API call ends the session (services/session.js). Send the
+// user to the login page with a clear message instead of leaving them on a
+// screen whose data can no longer load.
+function SessionExpiryWatcher() {
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    const onExpired = () => navigate('/login', { replace: true, state: { sessionExpired: true } });
+    window.addEventListener(SESSION_EXPIRED_EVENT, onExpired);
+    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
+  }, [navigate]);
+
+  return null;
+}
+
 function AdminScrollToTop() {
   const location = useLocation();
 
@@ -102,6 +118,7 @@ function App() {
   return (
     <Router>
       <StudentPreferenceSync />
+      <SessionExpiryWatcher />
       <AdminScrollToTop />
       <Routes>
         <Route path="/" element={<Navigate to={SKIP_AUTH ? '/home' : '/login'} replace />} />

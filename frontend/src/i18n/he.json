@@ -690,5 +690,15 @@
   "admin.aiFeedback.summary.regenerate": "צרי מחדש",
   "admin.aiFeedback.summary.revert": "החזירי לגרסה הקודמת",
   "admin.aiFeedback.summary.revertConfirm": "להחזיר את הסיכום לגרסה {{version}}?",
-  "admin.aiFeedback.summary.updating": "רגע…"
+  "admin.aiFeedback.summary.updating": "רגע…",
+  "sessionExpired": "פג תוקף ההתחברות. יש להתחבר מחדש.",
+  "apiNetworkError": "אין חיבור לשרת. בדקי את החיבור לאינטרנט ונסי שוב.",
+  "apiRequestFailed": "הבקשה לשרת נכשלה. נסי שוב.",
+  "apiRateLimited": "נשלחו יותר מדי בקשות. המתיני דקה ונסי שוב.",
+  "admin.loadError": "לא הצלחנו לטעון את הנתונים מהשרת. לא מוצגים מספרים כדי לא להציג מידע שגוי.",
+  "admin.retry": "נסי שוב",
+  "admin.actionFailed": "הפעולה לא נשמרה: {{message}}",
+  "apiAdminOnly": "רק מנהלת יכולה ליצור, לשנות או למחוק חשבון מנהלת.",
+  "apiUserAlreadyExists": "כבר קיים משתמש עם כתובת המייל הזו.",
+  "admin.loadingData": "טוען נתונים..."
 }

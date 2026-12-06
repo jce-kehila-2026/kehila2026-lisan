@@ -13,7 +13,10 @@ const {
   normalizeAiServiceBaseUrl
 } = require('../services/aiChatService');
 
-router.use(adminRateLimit);
+// Authenticate first so the limiter keys on the user (req.user.uid). Running
+// it before requireAuth keyed every admin on the same proxy address, so one
+// busy tab could lock everyone out, and anonymous requests used up the quota.
+router.use(requireAuth, adminRateLimit);
 
 // Teachers have full admin access — every route that was admin-only now accepts
 // both roles. The single requireRole call below is a router-level guard;
@@ -171,6 +174,13 @@ router.get(
   requireAuth,
   requireRole('admin', 'teacher'),
   adminController.getConversationById
+);
+
+router.put(
+  '/conversations/:id/:action',
+  requireAuth,
+  requireRole('admin', 'teacher'),
+  adminController.reviewConversation
 );
 
 router.get(

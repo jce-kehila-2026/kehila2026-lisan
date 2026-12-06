@@ -15,83 +15,10 @@ import AdminPageHeader from '../../components/admin/AdminPageHeader.jsx';
 import AdminHeroVisual from '../../components/admin/AdminHeroVisual.jsx';
 import i18n from '../../i18n/index.js';
 
-const API_BASE_URL = '/api';
+import { apiRequest } from '../../services/apiClient.js';
+import { reviewConversation } from '../../services/adminApi.js';
 
-const mockConversations = [
-  {
-    id: 'demo-conversation-001',
-    userId: 'demo-student-001',
-    studentName: 'ליאן ח׳',
-    title: 'תרגול היכרות במסעדה',
-    level: 'A1',
-    status: 'ממתינה לבדיקה',
-    preview: 'התלמידה מתרגלת הזמנה בסיסית ושימוש במשפטים קצרים.',
-    updatedAt: '2026-06-10T09:30:00.000Z',
-    messagesCount: 6,
-    messages: [
-      { sender: 'user', text: 'שלום, אני רוצה להזמין מים וסלט.' },
-      { sender: 'assistant', text: 'מצוין. אפשר לומר גם: אפשר לקבל מים וסלט, בבקשה?' },
-      { sender: 'user', text: 'אפשר לקבל מים וסלט בבקשה?' },
-      { sender: 'assistant', text: 'נהדר. המשפט ברור ומנומס.' },
-    ],
-  },
-  {
-    id: 'demo-conversation-002',
-    userId: 'demo-student-002',
-    studentName: 'מרים ס׳',
-    title: 'שיחה על יום לימודים',
-    level: 'A2',
-    status: 'נבדקה',
-    preview: 'שיחה קצרה על מערכת שעות, שיעורים ושימוש בזמן עבר.',
-    updatedAt: '2026-06-09T14:15:00.000Z',
-    messagesCount: 8,
-    messages: [
-      { sender: 'user', text: 'אתמול למדתי עברית ואחר כך הלכתי הביתה.' },
-      { sender: 'assistant', text: 'יופי. אפשר להוסיף: אחרי השיעור נחתי בבית.' },
-      { sender: 'user', text: 'אחרי השיעור נחתי בבית.' },
-    ],
-  },
-  {
-    id: 'demo-conversation-003',
-    userId: 'demo-student-003',
-    studentName: 'נור א׳',
-    title: 'ראיון עבודה קצר',
-    level: 'B1',
-    status: 'דורשת תשומת לב',
-    preview: 'תרגול תשובות מלאות, חיבור רעיונות ושיפור דיוק בדקדוק.',
-    updatedAt: '2026-06-08T11:45:00.000Z',
-    messagesCount: 10,
-    messages: [
-      { sender: 'user', text: 'אני רוצה לעבוד כי אני אוהבת לעזור לאנשים.' },
-      { sender: 'assistant', text: 'תשובה טובה. נסי להוסיף ניסיון קודם או חוזקה אישית.' },
-      { sender: 'user', text: 'יש לי ניסיון עם ילדים ואני אחראית מאוד.' },
-    ],
-  },
-];
-
-function getToken() {
-  return localStorage.getItem('lisan-token');
-}
-
-async function request(path, options = {}) {
-  const token = getToken();
-  const response = await fetch(`${API_BASE_URL}${path}`, {
-    ...options,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...(options.headers || {}),
-    },
-  });
-
-  const data = await response.json();
-
-  if (!response.ok) {
-    throw new Error(data.error || 'Request failed');
-  }
-
-  return data;
-}
+const request = apiRequest;
 
 function normalizeDate(value) {
   if (!value) return null;
@@ -115,6 +42,9 @@ function formatDate(value) {
 }
 
 function statusLabel(conversation) {
+  if (conversation.reviewStatus === 'approved' || conversation.reviewStatus === 'rejected') {
+    return i18n.t('admin.conversations.statusReviewed');
+  }
   if (conversation.status) return conversation.status;
   if (conversation.isArchived) return i18n.t('admin.conversations.statusArchived');
   return i18n.t('admin.conversations.statusPending');
@@ -396,7 +326,6 @@ function Conversations() {
   const [conversationError, setConversationError] = useState('');
   const [isReviewOpen, setIsReviewOpen] = useState(false);
   const [reviewNote, setReviewNote] = useState('');
-  const [usingMockData, setUsingMockData] = useState(false);
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
 
@@ -406,7 +335,7 @@ function Conversations() {
       setError('');
 
       const [conversationData, usersData] = await Promise.all([
-        request('/admin/conversations?page=1&limit=50'),
+        request('/admin/conversations?reviewStatus=pending&page=1&limit=50'),
         request('/admin/users'),
       ]);
 
@@ -422,21 +351,11 @@ function Conversations() {
         (conversation) => normalizeConversation(conversation, studentNamesById),
       );
 
-      if (normalizedConversations.length === 0) {
-        const demoConversations = mockConversations.map((conversation) =>
-          normalizeConversation(conversation),
-        );
-
-        setConversations(demoConversations);
-        setUsingMockData(true);
-      } else {
-        setConversations(normalizedConversations);
-        setUsingMockData(false);
-      }
+      setConversations(normalizedConversations);
     } catch (loadError) {
-      setConversations(mockConversations.map((conversation) => normalizeConversation(conversation)));
-      setUsingMockData(true);
-      setError('');
+      // Show the failure; never substitute sample conversations.
+      setConversations([]);
+      setError(loadError.message || t('admin.loadError'));
     } finally {
       setLoading(false);
     }
@@ -447,10 +366,6 @@ function Conversations() {
     setConversationError('');
     setReviewNote('');
     setIsReviewOpen(true);
-
-    if (usingMockData) {
-      return;
-    }
 
     try {
       setConversationLoading(true);
@@ -482,15 +397,15 @@ function Conversations() {
       (item) => item.id !== conversation.id,
     );
 
-    if (!usingMockData) {
-      try {
-        await request(`/admin/conversations/${conversation.id}/${action}`, {
-          method: 'PUT',
-          body: JSON.stringify({ notes: reviewNote }),
-        });
-      } catch (reviewError) {
-        // Keep the UI moving even while backend review endpoints are being finalized.
-      }
+    // This used to swallow the error (the endpoint did not exist), so no
+    // review was ever saved. Now the conversation leaves the queue only once
+    // the server has stored the decision.
+    try {
+      setConversationError('');
+      await reviewConversation(conversation.id, action, reviewNote);
+    } catch (reviewError) {
+      setConversationError(t('admin.actionFailed', { message: reviewError.message }));
+      return;
     }
 
     setConversations(nextConversations);

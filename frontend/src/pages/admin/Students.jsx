@@ -17,11 +17,7 @@ import {
 import Button from '../../components/ui/Button.jsx';
 import AdminPageHeader from '../../components/admin/AdminPageHeader.jsx';
 import AdminHeroVisual from '../../components/admin/AdminHeroVisual.jsx';
-import {
-  adminLevels,
-  adminStudentsSeed,
-  adminTeachersSeed,
-} from '../../data/adminMockData.js';
+import { LEVEL_LABEL_OPTIONS as adminLevels } from '../../utils/levels.js';
 import {
   createStudent,
   deleteStudent,
@@ -341,7 +337,7 @@ function Students() {
   const [statusFilter, setStatusFilter] = useState('all');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [usesLocalData, setUsesLocalData] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [modal, setModal] = useState(null);
@@ -358,22 +354,16 @@ function Students() {
         getTeachers(),
       ]);
 
-      if (
-        (studentsData.students || []).length === 0 &&
-        (teachersData.teachers || []).length === 0
-      ) {
-        setStudents(adminStudentsSeed);
-        setTeachers(adminTeachersSeed);
-        setUsesLocalData(true);
-      } else {
-        setStudents(studentsData.students || []);
-        setTeachers(teachersData.teachers || []);
-        setUsesLocalData(false);
-      }
+      setStudents(studentsData.students || []);
+      setTeachers(teachersData.teachers || []);
+      setLoadFailed(false);
     } catch (requestError) {
-      setStudents(adminStudentsSeed);
-      setTeachers(adminTeachersSeed);
-      setUsesLocalData(true);
+      // Never show demo students: adding or editing on top of them used to
+      // report success while nothing reached the server.
+      setStudents([]);
+      setTeachers([]);
+      setLoadFailed(true);
+      setError(requestError.message || t('admin.loadError'));
     } finally {
       setLoading(false);
     }
@@ -422,20 +412,6 @@ function Students() {
     setError('');
 
     try {
-      if (usesLocalData) {
-        const newStudent = {
-          ...form,
-          id: `student_${Date.now()}`,
-          status: 'active',
-          teacherIds: getStudentTeacherIds(form),
-        };
-
-        setStudents((current) => [newStudent, ...current]);
-        setSuccess(t('admin.students.alerts.studentAdded'));
-        closeModal();
-        return;
-      }
-
       const data = await createStudent({
         ...form,
         teacherIds: getStudentTeacherIds(form),
@@ -456,24 +432,6 @@ function Students() {
     setError('');
 
     try {
-      if (usesLocalData) {
-        const updatedStudent = {
-          ...selectedStudent,
-          ...form,
-          password: '',
-          teacherIds: getStudentTeacherIds(form),
-        };
-
-        setStudents((current) =>
-          current.map((student) =>
-            student.id === selectedStudent.id ? updatedStudent : student,
-          ),
-        );
-        setSuccess(t('admin.students.alerts.studentUpdated'));
-        closeModal();
-        return;
-      }
-
       const data = await updateStudent(selectedStudent.id, {
         email: form.email,
         level: form.level,
@@ -502,15 +460,6 @@ function Students() {
     setError('');
 
     try {
-      if (usesLocalData) {
-        setStudents((current) =>
-          current.filter((student) => student.id !== selectedStudent.id),
-        );
-        setSuccess(t('admin.students.alerts.studentDeleted'));
-        closeModal();
-        return;
-      }
-
       await deleteStudent(selectedStudent.id);
       setStudents((current) =>
         current.filter((student) => student.id !== selectedStudent.id),
@@ -528,22 +477,6 @@ function Students() {
     setError('');
 
     try {
-      if (usesLocalData) {
-        const nextStatus = student.status === 'suspended' ? 'active' : 'suspended';
-
-        setStudents((current) =>
-          current.map((item) =>
-            item.id === student.id ? { ...item, status: nextStatus } : item,
-          ),
-        );
-        setSuccess(
-          nextStatus === 'suspended'
-            ? t('admin.students.alerts.studentSuspended')
-            : t('admin.students.alerts.studentReactivated')
-        );
-        return;
-      }
-
       const data = await toggleStudentSuspension(student.id);
 
       setStudents((current) =>
@@ -667,6 +600,10 @@ function Students() {
             {loading ? (
               <div className="p-8 text-center text-sm font-black text-slate-500">
                 {t('admin.students.table.loading')}
+              </div>
+            ) : loadFailed ? (
+              <div className="p-8 text-center text-sm font-black text-rose-700" role="alert">
+                {t('admin.loadError')}
               </div>
             ) : filteredStudents.length === 0 ? (
               <div className="grid justify-items-center gap-3 p-8 text-center">
